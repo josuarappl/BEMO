@@ -1,149 +1,151 @@
-# BEMO-Augen
+# BEMO
 
-Zwei runde Augen für einen Saugroboter (Dreame X40 Ultra). Die Augen zeigen, was der Roboter gerade tut: Sie schlafen in der Station, strengen sich beim Saugen an, zeigen Herzen beim Wischen und drehende Spiralen, wenn er feststeckt. Die Dreame-App bleibt dabei voll nutzbar, denn der Zustand kommt über **Matter**.
+**My robot vacuum has feelings now.**
 
-*Two round TFT eyes for a robot vacuum. A second ESP32-S3 reads the robot state via Matter and sends it over UART to the eyes. Documentation is in German.*
+Two round eyes show what BEMO is going through: it strains while vacuuming, falls in love while mopping, sees spirals when it gets stuck under the sofa, and cries when the water tank runs dry. Back in its dock it falls asleep. The vendor app (Dreame) keeps working, because the robot state comes in over **Matter**.
 
 ```
-Dreame X40 ──Matter (WLAN)──▶ Brücken-XIAO ──UART──▶ Augen-XIAO ──SPI──▶ 2× GC9A01 (240×240, rund)
+Dreame X40 ──Matter (Wi-Fi)──▶ Bridge XIAO ──UART──▶ Eyes XIAO ──SPI──▶ 2× GC9A01 (240×240, round)
 ```
+
+Built for a Dreame X40 Ultra. Any robot vacuum that speaks Matter (RVC device type) should work.
 
 ## Hardware
 
-| Teil | Anzahl | Hinweis |
+| Part | Qty | Note |
 |---|---|---|
-| Seeed XIAO ESP32-S3 | 2 | einer für die Augen, einer als Matter-Brücke |
-| GC9A01 Rund-Display 1,28″ 240×240 | 2 | SPI, gemeinsamer Bus, getrennte CS |
-| 2,4-GHz-Antenne (U.FL) | 2 | die Brücke braucht sie, die Augen nur für WLAN-Flashen |
-| Step-down (z. B. MP1584) | 1 | Versorgung aus dem Roboterakku, siehe unten |
+| Seeed XIAO ESP32-S3 | 2 | one for the eyes, one as the Matter bridge |
+| GC9A01 round display 1.28″ 240×240 | 2 | SPI, shared bus, separate CS |
+| 2.4 GHz antenna (U.FL) | 2 | the bridge needs one; the eyes only for over-the-air updates |
+| Step-down converter (e.g. MP1584) | 1 | power from the robot battery, see below |
 
-## Verkabelung
+## Wiring
 
-### Augen-XIAO → Displays
+### Eyes XIAO → displays
 
 | Display | XIAO | GPIO |
 |---|---|---|
 | SCL | D8 | 7 |
 | SDA | D10 | 9 |
-| DC (auf manchen Modulen „SC“) | D3 | 4 |
+| DC (labelled "SC" on some modules) | D3 | 4 |
 | RST | D4 | 5 |
-| CS linkes Auge | D0 | 1 |
-| CS rechtes Auge | D1 | 2 |
+| CS left eye | D0 | 1 |
+| CS right eye | D1 | 2 |
 | VCC | 3V3 | |
 | GND | GND | |
 
-SCL, SDA, DC, RST, VCC und GND gehen an **beide** Displays, CS getrennt.
+SCL, SDA, DC, RST, VCC and GND go to **both** displays; CS is separate for each.
 
-### Brücken-XIAO → Augen-XIAO
+### Bridge XIAO → eyes XIAO
 
-| Brücken-XIAO | Augen-XIAO | wofür |
+| Bridge XIAO | Eyes XIAO | Purpose |
 |---|---|---|
-| D7 (TX) | D6 (RX, GPIO43) | Zustandszeile, 115200 Baud |
-| D6 (TX) | D7 (RX, GPIO44) | optional, zweiter Weg |
-| GND | GND | gemeinsame Masse, Pflicht |
-| 5V | 5V | gemeinsame Versorgung |
+| D7 (TX) | D6 (RX, GPIO43) | status line, 115200 baud |
+| D6 (TX) | D7 (RX, GPIO44) | optional second path |
+| GND | GND | common ground, required |
+| 5V | 5V | shared supply |
 
-Die Brücke sendet auf **beiden** Pins, die Augen hören auf **beiden** – ein Draht reicht.
+The bridge transmits on **both** pins and the eyes listen on **both**, so one wire is enough.
 
-> **Stolperfalle GPIO43:** D6 ist beim ESP32-S3 ab Werk der Sendepin von UART0 und bleibt nach dem Start so eingestellt. Ohne `pinMode(43, INPUT)` vor `Serial.begin(…, 43, -1)` kommt dort **nichts** an, obwohl das Signal am Pin anliegt. `netz.h` erledigt das.
+> **GPIO43 gotcha:** On the ESP32-S3, D6 is the UART0 TX pin by default and stays configured that way after boot. Without `pinMode(43, INPUT)` before `Serial.begin(…, 43, -1)` **nothing** is received, even though the signal is right there on the pin. `netz.h` takes care of this.
 
-**Nicht** 3V3 zwischen den Boards verbinden, und die BAT-Pads frei lassen (nur für eine einzelne LiPo-Zelle). Solange 5V verbunden ist, **nie beide** XIAOs gleichzeitig an USB stecken.
+Do **not** connect 3V3 between the boards, and leave the BAT pads alone (they are for a single LiPo cell only). While the 5V pins are linked, **never** plug both XIAOs into USB at the same time.
 
-### Strom im Roboter
+### Power inside the robot
 
-Akku (14,4 V, voll 16,8 V) → PTC 0,5 A → Step-down auf 5 V → Schottky-Diode 1N5819 → 5V beider XIAOs. Liegt die Eingangsspannung über der Grenze des Step-downs, Dioden in Reihe davor setzen. **Den Ausgang messen, bevor die XIAOs dranhängen.**
+Battery (14.4 V, 16.8 V when full) → PTC fuse 0.5 A → step-down to 5 V → Schottky diode 1N5819 → 5V of both XIAOs. If the battery voltage exceeds the step-down's input limit, put diodes in series in front of it. **Measure the output before connecting the XIAOs.**
 
-## Augen-XIAO (Arduino)
+## Eyes XIAO (Arduino)
 
-**Einstellungen:** Board *XIAO_ESP32S3*, PSRAM *OPI PSRAM*, Partition *Default with spiffs* (Platz für WLAN-Updates). Bibliothek: **LovyanGFX**.
+**Settings:** board *XIAO_ESP32S3*, PSRAM *OPI PSRAM*, partition scheme *Default with spiffs* (leaves room for OTA updates). Library: **LovyanGFX**.
 
-1. Ordner `RoboterAugen/` öffnen.
-2. `netz_config.example.h` nach **`netz_config.h`** kopieren und ausfüllen (WLAN, OTA-Passwort). Diese Datei steht in `.gitignore` und wird nie hochgeladen.
-3. Das erste Mal per USB-C hochladen, danach per WLAN: *Werkzeuge → Port →* **bemo-augen**.
-4. Im Browser: **http://bemo-augen.local** – Log in Echtzeit und alle Tasten.
+1. Open the folder `RoboterAugen/`.
+2. Copy `netz_config.example.h` to **`netz_config.h`** and fill it in (Wi-Fi, OTA password). This file is listed in `.gitignore` and never gets uploaded.
+3. Upload over USB-C the first time, after that over Wi-Fi: *Tools → Port →* **bemo-augen**.
+4. In the browser: **http://bemo-augen.local** shows a live log and buttons for all keys.
 
-Die Drehung der Displays steht in `lgfx_config.h` (`ROT_L`, `ROT_R`, Werte 0–3 in 90°-Schritten).
+Display rotation is set in `lgfx_config.h` (`ROT_L`, `ROT_R`, values 0–3 in 90° steps).
 
-### Tasten (Serieller Monitor oder Browser)
+### Keys (serial monitor or browser)
 
-| Taste | Wirkung |
+| Key | Action |
 |---|---|
-| 1–9, 0 | normal, Freude, süß, traurig, genervt, wütend, misstrauisch, staunen, müde, schlafen |
-| v / h / z / t / e | saugen, Herzen, verwirrt, traurig (Tank), Akku leer |
-| b / l | blinzeln / umherschauen an-aus |
-| w a s x / c | Blick hoch, links, rechts, runter / Mitte |
-| d / r | Demo Ausdrücke / Demo Roboterzustände |
-| **n** | **zurück zum Live-Betrieb** |
-| f / p | SPI-Takt durchschalten / Bildspeicher PSRAM-intern (Fehlersuche) |
+| 1–9, 0 | normal, happy, cute, sad, annoyed, angry, suspicious, amazed, tired, sleep |
+| v / h / z / t / e | vacuuming, hearts, dizzy, sad (tank), battery empty |
+| b / l | blink / look around on-off |
+| w a s x / c | look up, left, right, down / center |
+| d / r | demo of all expressions / demo of robot states |
+| **n** | **back to live mode** |
+| f / p | cycle SPI clock / frame buffer PSRAM vs. internal (debugging) |
 
-### Was die Augen zeigen
+### What the eyes show
 
-| Roboter | Augen |
+| Robot | Eyes |
 |---|---|
-| in der Station / lädt | schlafen, nach 20 min aus |
-| reinigt, nur Saugen („Quiet“) | strengt sich an |
-| reinigt, Wischen und alle kombinierten Modi | pulsierende Herzen |
-| kartiert | staunen |
-| fährt zur Station, Station arbeitet | Freude |
-| pausiert | misstrauisch |
-| steckt fest / Navigation | drehende Spiralen |
-| Behälter / Wasser / Mopp | traurig mit Tränchen |
-| Akku niedrig | flache Striche, müdes Blinzeln |
-| sonstiger Fehler | wütend |
-| keine Verbindung | normal, nach 20 min aus |
+| in the dock / charging | asleep, off after 20 min |
+| cleaning, vacuum only ("Quiet") | straining |
+| cleaning, mopping and all combined modes | beating hearts |
+| mapping | amazed |
+| heading home, dock busy | happy |
+| paused | suspicious |
+| stuck / navigation trouble | spinning spirals |
+| bin / water / mop problem | sad, with a little tear |
+| battery low | flat lines, sleepy blink |
+| any other error | angry |
+| no connection | normal, off after 20 min |
 
-## Brücken-XIAO (Matter-Controller)
+## Bridge XIAO (Matter controller)
 
-Quellcode in `BemoBruecke/` (ESP-IDF 5.4.1, esp-matter release/v1.4.2, Grundlage ist das Beispiel *controller*). Die Brücke koppelt sich als Matter-Controller mit dem Roboter, abonniert *RVC Operational State*, *RVC Run Mode*, *RVC Clean Mode* (und *Power Source*, falls vorhanden) und schickt jede Sekunde eine Zeile über UART an die Augen:
+Source code is in `BemoBruecke/` (ESP-IDF 5.4.1, esp-matter release/v1.4.2, based on the *controller* example). The bridge commissions the robot as a Matter controller, subscribes to *RVC Operational State*, *RVC Run Mode*, *RVC Clean Mode* (and *Power Source* if present) and sends one line per second over UART to the eyes:
 
 ```
-<zustand> <akku> <online> <reinigung> <fehlergruppe>
+<state> <battery> <online> <clean> <errorgroup>
 docked -1 1 vacuum_mop -
-unknown -1 0 - -          (noch keine Verbindung zum Roboter)
+unknown -1 0 - -          (no connection to the robot yet)
 ```
 
-| Feld | Werte |
+| Field | Values |
 |---|---|
-| zustand | `stopped` `running` `paused` `error` `returning` `charging` `docked` `station` `mapping` `unknown` |
-| akku | Prozent, `-1` = unbekannt (der X40 meldet keinen Akkustand über Matter) |
-| online | `1` = Abo steht, `0` = keine Verbindung |
-| reinigung | `vacuum` `mop` `vacuum_mop` `deep` `-` (aus den Mode-Tags des Reinigungsmodus) |
-| fehlergruppe | `lost` (steckt fest, Dock nicht gefunden) `tank` (Behälter, Wasser, Mopp) `lowbat` `other` `-` |
+| state | `stopped` `running` `paused` `error` `returning` `charging` `docked` `station` `mapping` `unknown` |
+| battery | percent, `-1` = unknown (the X40 does not report its battery over Matter) |
+| online | `1` = subscription active, `0` = no connection |
+| clean | `vacuum` `mop` `vacuum_mop` `deep` `-` (from the mode tags of the clean mode) |
+| errorgroup | `lost` (stuck, dock not found) `tank` (bin, water, mop) `lowbat` `other` `-` |
 
-### Flashen
+### Flashing
 
-Fertige Images liegen in `firmware/`. Im Browser (Chrome) mit https://espressif.github.io/esptool-js/, Baudrate 460800:
+Ready-made images are in `firmware/`. Flash them from Chrome with https://espressif.github.io/esptool-js/ at 460800 baud:
 
-- **Update, Kopplung und WLAN bleiben erhalten:** `bemo-bruecke-app-0x20000.bin` an Adresse **0x20000**
-- **Neuinstallation:** *Erase Flash*, dann `bemo-bruecke-full.bin` an Adresse **0x0**
+- **Update, keeping pairing and Wi-Fi:** `bemo-bruecke-app-0x20000.bin` at address **0x20000**
+- **Fresh install:** *Erase Flash*, then `bemo-bruecke-full.bin` at address **0x0**
 
-Klappt *Connect* nicht: BOOT gedrückt halten, USB einstecken, loslassen.
+If *Connect* fails: hold BOOT, plug in USB, release.
 
-### Einrichten (Konsole über USB, 115200 Baud, Zeilenende CR oder CR+LF)
+### Setup (console over USB, 115200 baud, line ending CR or CR+LF)
 
 ```
-matter esp wifi connect <ssid> <passwort>    WLAN speichern (2,4 GHz, dasselbe Netz wie der Roboter)
-matter esp bemo pair <code>                  koppeln mit dem Matter-Code aus der Roboter-App
-matter esp bemo pair-ip <ip> <code>          koppeln mit fester IP, falls die Suche nichts findet
-matter esp bemo suche                        koppelbare Geräte im Netz anzeigen
-matter esp bemo stop                         laufendes Koppeln oder Suche abbrechen
-matter esp bemo status                       WLAN, Abo und die Zeile an die Augen
-matter esp bemo unpair                       Kopplung beim Roboter entfernen
-matter esp bemo scan                         WLANs in Reichweite
-matter esp bemo wlan                         gespeichertes WLAN und Signalstärke
+matter esp wifi connect <ssid> <password>    save Wi-Fi (2.4 GHz, same network as the robot)
+matter esp bemo pair <code>                  pair using the Matter code from the robot's app
+matter esp bemo pair-ip <ip> <code>          pair with a fixed IP if discovery finds nothing
+matter esp bemo suche                        list commissionable devices on the network
+matter esp bemo stop                         cancel pairing or discovery
+matter esp bemo status                       Wi-Fi, subscription and the line sent to the eyes
+matter esp bemo unpair                       remove the pairing from the robot
+matter esp bemo scan                         Wi-Fi networks in range
+matter esp bemo wlan                         saved Wi-Fi and signal strength
 ```
 
-Die Kopplung mit dem Roboter bleibt über Neustarts erhalten; die Brücke verbindet sich danach von selbst und baut das Abo nach Verbindungsabbrüchen neu auf. Die Geräte-Bescheinigung (DAC) des Roboters wird nicht geprüft – für ein Bastelprojekt im eigenen Netz vertretbar.
+The pairing survives reboots. The bridge reconnects on its own and re-subscribes after connection drops. The robot's device attestation (DAC) is not verified, which is acceptable for a hobby project on your own network.
 
-### Selbst bauen
+### Building it yourself
 
-`BemoBruecke/setup-build.sh` richtet ESP-IDF, esp-matter und alle Abhängigkeiten ein und baut beide Images. Das Skript funktioniert auch ohne Zugriff auf den ESP Component Registry und die CIPD-Server (gn wird aus dem Quellcode gebaut, die Komponenten werden direkt von GitHub geholt).
+`BemoBruecke/setup-build.sh` sets up ESP-IDF, esp-matter and all dependencies and builds both images. It also works without access to the ESP Component Registry and Google's CIPD servers: gn is built from source, and the components are fetched straight from GitHub.
 
-## Testsketche (`tools/`)
+## Test sketches (`tools/`)
 
-- **PinTest** – ersetzt ein Multimeter: Zeigt, ob an D6/D7 eine Spannung anliegt und wie viele Flanken pro Sekunde ankommen. Eine Zeile `unknown -1 0 - -` ergibt genau 102 Flanken.
-- **UartLed** – liest die Zeilen auf D6 und zeigt mit der LED, ob sie sauber ankommen.
+- **PinTest** replaces a multimeter: it shows whether D6/D7 carry a voltage and how many edges per second arrive. One `unknown -1 0 - -` line produces exactly 102 edges.
+- **UartLed** reads the lines on D6 and uses the LED to show whether they arrive intact.
 
-## Lizenz
+## License
 
-GPL-3.0, siehe [LICENSE](LICENSE). Die Gesichtsausdrücke basieren auf [Akno](https://github.com/AbdulsalamAbbod/Akno) von Abdulsalam Abbod Shihab (GPL-3.0).
+GPL-3.0, see [LICENSE](LICENSE). The facial expressions are based on [Akno](https://github.com/AbdulsalamAbbod/Akno) by Abdulsalam Abbod Shihab (GPL-3.0).
