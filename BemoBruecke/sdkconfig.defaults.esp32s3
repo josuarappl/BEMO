@@ -1,0 +1,14 @@
+CONFIG_IDF_TARGET="esp32s3"
+
+# Enable ble controller
+CONFIG_ENABLE_ESP32_BLE_CONTROLLER=y
+
+# Disable using ble for commissioning
+CONFIG_USE_BLE_ONLY_FOR_COMMISSIONING=n
+
+# Disable Matter server
+CONFIG_ESP_MATTER_ENABLE_MATTER_SERVER=n
+
+# BEMO: Konsole ueber den USB-Anschluss des XIAO (UART0/GPIO43 bleibt frei fuer die Augen)
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
